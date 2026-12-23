@@ -139,6 +139,58 @@ class LiftSessionNoticesSpec extends Specification {
       (pending(1) eq n2) must beTrue
     }
 
+    "not re-add a notice consumed between two harvests in the same request" in {
+      val session = newSession()
+      val (harvestedNotice, afterFirst, afterConsume, afterSecond) =
+        MockWeb.testS("http://test/harvest-between", Full(session)) {
+          S.notice(Text("consumed-between"))
+          val n = S.getNotices.head
+          S.harvestNotices(session)
+          val afterFirst = session.pendingNotices
+
+          // Another request renders and consumes the notice while this request is still open.
+          session.noticesDisplayed(List(n))
+          val afterConsume = session.pendingNotices
+
+          // This request harvests again (e.g. handleRedirect then the servlet dispatch finally).
+          S.harvestNotices(session)
+          (n, afterFirst, afterConsume, session.pendingNotices)
+        }
+
+      afterFirst.length === 1
+      (afterFirst.head eq harvestedNotice) must beTrue
+      afterConsume must beEmpty
+      afterSecond must beEmpty
+    }
+
+    "store one pending occurrence when the same request harvests twice with nothing in between" in {
+      val session = newSession()
+      val pending =
+        MockWeb.testS("http://test/double-harvest", Full(session)) {
+          S.notice(Text("once"))
+          S.harvestNotices(session)
+          S.harvestNotices(session)
+          session.pendingNotices
+        }
+
+      pending.length === 1
+      pending.head._2.text === "once"
+    }
+
+    "harvest notices created after an earlier harvest in the same request" in {
+      val session = newSession()
+      val pendingTexts =
+        MockWeb.testS("http://test/harvest-later", Full(session)) {
+          S.notice(Text("first"))
+          S.harvestNotices(session)
+          S.notice(Text("second"))
+          S.harvestNotices(session)
+          session.pendingNotices.map(_._2.text)
+        }
+
+      pendingTexts === List("second", "first")
+    }
+
     "treat value-equal but distinct notice instances independently by reference identity" in {
       val session = newSession()
       val a: Notice = (NoticeType.Notice, Text("same"), Empty)

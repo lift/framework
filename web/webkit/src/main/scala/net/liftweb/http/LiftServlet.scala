@@ -506,7 +506,7 @@ class LiftServlet extends Loggable {
                 liftSession.updateFunctionMap(S.functionMap, S.renderVersion, millis)
                 S.clearFunctionMap
               }
-              liftSession.noticesPending(S.getNotices)
+              S.harvestNotices(liftSession)
             }
 
           LiftSession.onEndServicing.foreach(_(liftSession, req,

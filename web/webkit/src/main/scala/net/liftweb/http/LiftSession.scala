@@ -439,10 +439,16 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
    *
    * Notices harvested by a concurrent request are untouched, since they are not in `shown`.
    */
-  private[http] def noticesDisplayed(shown: List[(NoticeType.Value, NodeSeq, Box[String])]): Unit =
+  private[http] def noticesDisplayed(shown: List[(NoticeType.Value, NodeSeq, Box[String])]): Unit = {
+    val shownSet =
+      java.util.Collections.newSetFromMap(
+        new java.util.IdentityHashMap[(NoticeType.Value, NodeSeq, Box[String]), java.lang.Boolean]()
+      )
+    shown.foreach(n => shownSet.add(n))
     noticesLock.synchronized {
-      notices = notices.filterNot(n => shown.exists(_ eq n))
+      notices = notices.filterNot(n => shownSet.contains(n))
     }
+  }
 
   /**
    * Atomically harvests `added` (normally `S.getNotices`) into the pending list.
@@ -451,14 +457,23 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
    * historical `notices = S.getAllNotices` assignment (which was `p_notice ++ oldNotices`).
    *
    * Same-instance policy: an instance that is already pending is skipped, so calling this
-   * more than once for the same notice (e.g. a redirect shortcut harvesting in both
-   * `handleRedirect` and the servlet dispatch `finally`) stores each notice once, and
-   * re-harvesting an already-pending instance later is an idempotent no-op. Duplicate
-   * entries within a single `added` batch are preserved.
+   * more than once for the same notice stores each notice once, and re-harvesting an
+   * already-pending instance later is an idempotent no-op. Duplicate entries within a
+   * single `added` batch are preserved.
+   *
+   * Repeat-harvest suppression within a single request (e.g. a redirect shortcut harvesting
+   * in `handleRedirect`/`checkRedirect` and again in the servlet dispatch `finally`, after
+   * a concurrent render consumed the notice in between) lives in `S.harvestNotices`, which
+   * filters out instances this request already harvested before calling this operation.
    */
   private[http] def noticesPending(added: List[(NoticeType.Value, NodeSeq, Box[String])]): Unit =
     noticesLock.synchronized {
-      val fresh = added.filterNot(a => notices.exists(_ eq a))
+      val pendingSet =
+        java.util.Collections.newSetFromMap(
+          new java.util.IdentityHashMap[(NoticeType.Value, NodeSeq, Box[String]), java.lang.Boolean]()
+        )
+      notices.foreach(n => pendingSet.add(n))
+      val fresh = added.filterNot(a => pendingSet.contains(a))
       notices = fresh ++ notices
     }
 
@@ -1131,7 +1146,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
               case _ => LiftRules.notFoundOrIgnore(request, Full(this))
             }
           } finally {
-            noticesPending(S.getNotices)
+            S.harvestNotices(this)
           }
 
         case _ =>
@@ -1204,7 +1219,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
   }
 
   private[http] def handleRedirect(re: ResponseShortcutException, request: Req): LiftResponse = {
-    if (re.doNotices) noticesPending(S.getNotices)
+    if (re.doNotices) S.harvestNotices(this)
 
     re.response
   }
@@ -1258,7 +1273,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
   private[http] def checkRedirect(resp: LiftResponse): LiftResponse = resp match {
     case RedirectWithState(uri, state, cookies) =>
       state.msgs.foreach(m => S.message(m._1, m._2))
-      noticesPending(S.getNotices)
+      S.harvestNotices(this)
       RedirectResponse(attachRedirectFunc(uri, state.func), cookies: _*)
     case _ => resp
   }
