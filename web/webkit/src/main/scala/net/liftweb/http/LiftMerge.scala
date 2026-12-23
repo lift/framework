@@ -48,22 +48,68 @@ private[http] trait LiftMerge {
     S.encodeURL(s"${S.contextPath}/${LiftRules.pageJsFunc().mkString("/")}/${RenderVersion.get}.js")
   }
 
-  // Gather all page-specific JS into one JsCmd.
-  private[this] def assemblePageSpecificJavaScript(eventJs: JsCmd): JsCmd = {
+  /**
+   * Gather all page-specific JS into one JsCmd.
+   *
+   * The `LiftJavaScript.initCmd` command is only included when
+   * `stateful_?` is true (the stateful rendering path always includes it,
+   * as before) or when `includeLiftJs` is true (the full-document render
+   * emitted a `lift.js` script tag). Stateless renders that do not include
+   * `lift.js` must not emit the init command, because `window.lift` is not
+   * defined on those pages. The decision is made here at assembly time
+   * rather than guarding the command on `window.lift` at runtime, so the
+   * generated page JS stays deterministic and free of a runtime branch.
+   *
+   * The no-html/head/body merge branch passes `includeLiftJs = false`
+   * because it never emits the `lift.js` script tag.
+   */
+  private[this] def assemblePageSpecificJavaScript(eventJs: JsCmd, includeLiftJs: Boolean): JsCmd = {
+    val initJs: List[JsCmd] =
+      if (stateful_? || includeLiftJs) {
+        LiftRules.javaScriptSettings.vend().map { settingsFn =>
+          LiftJavaScript.initCmd(settingsFn(this))
+        }.toList
+      } else {
+        Nil
+      }
+
     val allJs =
-      LiftRules.javaScriptSettings.vend().map { settingsFn =>
-        LiftJavaScript.initCmd(settingsFn(this))
-      }.toList ++
+      initJs ++
       S.jsToAppend() ++
       List(eventJs)
 
     allJs.foldLeft(js.JsCmds.Noop)(_ & _)
   }
 
-  private def pageScopedScriptFileWith(cmd: JsCmd) = {
-    pageScript(Full(JavaScriptResponse(cmd, Nil, Nil, 200)))
+  /**
+   * Emit the page-specific JavaScript for the current render.
+   *
+   * Stateful sessions get an external `<script src=".../lift/page/<rv>.js">`
+   * tag and the command is stored in `pageScript` for `LiftJavaScript.PageJs`
+   * to serve on the follow-up GET. That GET is resolved through the
+   * `PageStateHolder` snapshot that `processTemplate` registers for the
+   * render version, so the external-file path is unchanged.
+   *
+   * Stateless sessions must instead receive the JavaScript inline. Their
+   * session object is thrown away after the render (e.g. a `statelessSession`
+   * or a `>> Stateless` page), so a reference to
+   * `.../lift/page/<rv>.js` could never be served: the follow-up GET would
+   * either 404 or force creation of a brand-new stateful session (the
+   * "stateless page forces a session" symptom), and the page JS would never
+   * run. `pageScript` is deliberately not set in this case.
+   *
+   * CSP caveat: inline page JavaScript can be blocked by a Content Security
+   * Policy that allows same-origin external scripts but not inline scripts.
+   * Stateful pages keep using the external file and are unaffected.
+   */
+  private def pageScopedScriptFileWith(cmd: JsCmd): Node = {
+    if (stateful_?) {
+      pageScript(Full(JavaScriptResponse(cmd, Nil, Nil, 200)))
 
-    <script type="text/javascript" src={pageJsUrl}></script>
+      <script type="text/javascript" src={pageJsUrl}></script>
+    } else {
+      js.JsCmds.Script(cmd)
+    }
   }
 
   /**
@@ -222,7 +268,9 @@ private[http] trait LiftMerge {
 
       fixedHtml.collectFirst {
         case e: Elem =>
-          val pageJs = assemblePageSpecificJavaScript(eventJs)
+          // No html/head/body structure means lift.js is never emitted, so
+          // the page-specific JS must not contain the lift.js init command.
+          val pageJs = assemblePageSpecificJavaScript(eventJs, includeLiftJs = false)
           val pageJsElement =
             List(pageJs)
               .filter(_.toJsCmd.trim.nonEmpty)
@@ -248,14 +296,15 @@ private[http] trait LiftMerge {
       }
 
       // Appends ajax script to body
-      if (LiftRules.autoIncludeAjaxCalc.vend()(this)) {
+      val includeLiftJs = LiftRules.autoIncludeAjaxCalc.vend()(this)
+      if (includeLiftJs) {
         bodyChildren +=
                 <script src={S.encodeURL(contextPath + "/"+LiftRules.resourceServerPath+"/lift.js")}
                 type="text/javascript"/>
         bodyChildren += nl
       }
 
-      val pageJs = assemblePageSpecificJavaScript(eventJs)
+      val pageJs = assemblePageSpecificJavaScript(eventJs, includeLiftJs)
       if (pageJs.toJsCmd.trim.nonEmpty) {
         addlTail += pageScopedScriptFileWith(pageJs)
       }
