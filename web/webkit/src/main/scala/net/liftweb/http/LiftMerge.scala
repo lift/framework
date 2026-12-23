@@ -113,7 +113,16 @@ private[http] trait LiftMerge {
   }
 
   /**
-   * Manages the merge phase of the rendering pipeline
+   * Manages the merge phase of the rendering pipeline.
+   *
+   * Page-specific JavaScript is emitted as an external file on stateful
+   * renders, but inlined on stateless renders (see `pageScopedScriptFileWith`),
+   * which means stateless pages only have `lift.js` if
+   * `LiftRules.autoIncludeAjaxCalc` says so for a full document. Event
+   * attribute extraction relies on `lift.onEvent`, so it is disabled on
+   * renders that will not have `lift.js`; the event attributes are left inline
+   * for the browser to bind natively instead of producing a script that would
+   * throw `ReferenceError: lift is not defined`.
    */
   def merge(xhtml: NodeSeq, req: Req): Node = {
     val snippetHashs: HashMap[String, Box[NodeSeq]] = this.deferredSnippets.is
@@ -152,6 +161,14 @@ private[http] trait LiftMerge {
                 }.isDefined
       case _ => false
     }.isDefined
+
+    // The full-document merge emits lift.js only when configured to do so.
+    // A stateless render without lift.js has no lift.onEvent, so inline event
+    // handlers must stay as attributes and be bound natively by the browser.
+    val includeLiftJs: Boolean =
+      hasHtmlHeadAndBody && LiftRules.autoIncludeAjaxCalc.vend()(this)
+    val extractInlineJavaScript: Boolean =
+      LiftRules.extractInlineJavaScript && (stateful_? || includeLiftJs)
 
 
     var htmlElement = <html xmlns="http://www.w3.org/1999/xhtml" xmlns:lift='http://liftweb.net'/>
@@ -210,7 +227,7 @@ private[http] trait LiftMerge {
           val bodyTail = childInfo.tailInBodyChild && ! tailInBodyChild
 
           HtmlNormalizer
-            .normalizeNode(node, contextPath, stripComments, LiftRules.extractInlineJavaScript)
+            .normalizeNode(node, contextPath, stripComments, extractInlineJavaScript)
             .map {
               case normalized @ NodeAndEventJs(normalizedElement: Elem, _) =>
                 val normalizedChildren =
@@ -296,7 +313,6 @@ private[http] trait LiftMerge {
       }
 
       // Appends ajax script to body
-      val includeLiftJs = LiftRules.autoIncludeAjaxCalc.vend()(this)
       if (includeLiftJs) {
         bodyChildren +=
                 <script src={S.encodeURL(contextPath + "/"+LiftRules.resourceServerPath+"/lift.js")}
