@@ -82,9 +82,36 @@ trait Factory extends SimpleInjector {
     implicit def vend: T = make openOr default.is.apply()
 
     /**
+     * The request- and session-scoped override lookup. Only the reads of the scope-bound
+     * holder variables (`request`, `session`) run under `OutOfScopeVarAccess.suppressing`:
+     * a `FactoryMaker` may be vended before any request scope exists — the `LiftSession`
+     * constructor, stateless session vending, and `LiftRules.getLiftSession` all do — and
+     * there can be no scoped override then, so those reads must yield the holders' default
+     * (`Empty`) instead of tripping `LiftRules.throwOnOutOfScopeVarAccess`. The selected
+     * Maker's `make` runs after the suppression ends, so an override that is actually
+     * present still sees normal out-of-scope checking.
+     */
+    private[this] def scopedOverride: Box[T] = {
+      def lookup(in: List[PValueHolder[Maker[T]]]): Box[T] = in match {
+        case Nil => Empty
+        case holder :: rest =>
+          val maker = OutOfScopeVarAccess.suppressing(holder.get)
+          maker.make match {
+            case Full(v) => Full(v)
+            case _ => lookup(rest)
+          }
+      }
+      lookup(_sub)
+    }
+
+    /**
      * Make a Box of the instance.
      */
-    override implicit def make: Box[T] = super.make or find(_sub) or Full(default.is.apply())
+    override implicit def make: Box[T] =
+      // The default vendor is deliberately evaluated outside the suppression so that a
+      // default touching a SessionVar/RequestVar out of scope still throws when
+      // LiftRules.throwOnOutOfScopeVarAccess is enabled.
+      super.make or scopedOverride or Full(default.is.apply())
   }
 }
 
