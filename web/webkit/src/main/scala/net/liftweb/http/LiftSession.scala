@@ -408,7 +408,82 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
   private val nmessageCallback: ConcurrentHashMap[String, S.AFuncHolder] = new ConcurrentHashMap
   private val functionOwnerRemovalListeners = LiftSession.onFunctionOwnersRemoved
 
-  @volatile private[http] var notices: Seq[(NoticeType.Value, NodeSeq, Box[String])] = Nil
+  /**
+   * Guards all reads and writes of [[notices]]. Every state transition on the pending
+   * notices goes through one of the atomic operations below so concurrent request threads
+   * cannot lose or re-add notices through a whole-list read/modify/write.
+   */
+  private val noticesLock = new AnyRef
+
+  /**
+   * Pending notices for this session. Only accessed while holding `noticesLock`.
+   */
+  private var notices: List[(NoticeType.Value, NodeSeq, Box[String])] = Nil
+
+  /**
+   * Atomically snapshots the pending notices, to be seeded into the request-local
+   * `S.oldNotices` at the start of request processing. Does not clear the pending notices.
+   */
+  private[http] def pendingNotices: List[(NoticeType.Value, NodeSeq, Box[String])] =
+    noticesLock.synchronized(notices)
+
+  /**
+   * Atomically consumes the notices held by a finished full-page render.
+   *
+   * Removes every notice instance in `shown` (normally `S.getAllNotices`, i.e. the
+   * request's new notices plus the pending snapshot seeded into `S.oldNotices`) from the
+   * pending list, matching by reference identity (`eq`) so distinct but value-equal
+   * notices are treated independently. This is a full-page render consuming everything
+   * the request held whether or not a notice-rendering snippet (Msgs/Msg) actually ran,
+   * preserving the historical semantics.
+   *
+   * Notices harvested by a concurrent request are untouched, since they are not in `shown`.
+   */
+  private[http] def noticesDisplayed(shown: List[(NoticeType.Value, NodeSeq, Box[String])]): Unit = {
+    val shownSet =
+      java.util.Collections.newSetFromMap(
+        new java.util.IdentityHashMap[(NoticeType.Value, NodeSeq, Box[String]), java.lang.Boolean]()
+      )
+    shown.foreach(n => shownSet.add(n))
+    noticesLock.synchronized {
+      notices = notices.filterNot(n => shownSet.contains(n))
+    }
+  }
+
+  /**
+   * Atomically harvests `added` (normally `S.getNotices`) into the pending list.
+   *
+   * The fresh batch is prepended so the pending ordering stays `new ++ old`, matching the
+   * historical `notices = S.getAllNotices` assignment (which was `p_notice ++ oldNotices`).
+   *
+   * Same-instance policy: an instance that is already pending is skipped, so calling this
+   * more than once for the same notice stores each notice once, and re-harvesting an
+   * already-pending instance later is an idempotent no-op. Duplicate entries within a
+   * single `added` batch are preserved.
+   *
+   * Repeat-harvest suppression within a single request (e.g. a redirect shortcut harvesting
+   * in `handleRedirect`/`checkRedirect` and again in the servlet dispatch `finally`, after
+   * a concurrent render consumed the notice in between) lives in `S.harvestNotices`, which
+   * filters out instances this request already harvested before calling this operation.
+   */
+  private[http] def noticesPending(added: List[(NoticeType.Value, NodeSeq, Box[String])]): Unit =
+    noticesLock.synchronized {
+      val pendingSet =
+        java.util.Collections.newSetFromMap(
+          new java.util.IdentityHashMap[(NoticeType.Value, NodeSeq, Box[String]), java.lang.Boolean]()
+        )
+      notices.foreach(n => pendingSet.add(n))
+      val fresh = added.filterNot(a => pendingSet.contains(a))
+      notices = fresh ++ notices
+    }
+
+  /**
+   * Atomically clears all pending notices (session cleanup).
+   */
+  private[http] def clearNotices(): Unit =
+    noticesLock.synchronized {
+      notices = Nil
+    }
 
   private case class CometId(cometType: String, cometName: Box[String])
 
@@ -678,7 +753,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
    */
   private[http] def cleanUpSession(): Unit = {
     removeFunctionsIf(_ => true)
-    notices = Nil
+    clearNotices()
     nasyncComponents.clear
     nasyncById.clear
     nmyVariables.clear
@@ -1006,7 +1081,9 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
             // See issue #983
             updateFunctionMap(S.functionMap, RenderVersion.get, millis)
 
-            notices = Nil
+            // Full-page render consumes every notice this request held (old + current),
+            // whether or not a Msgs/Msg snippet actually rendered it.
+            noticesDisplayed(S.getAllNotices)
             // Phase 3: Response conversion including fixHtml
             LiftRules.convertResponse((xml, overrideResponseCode.is openOr code),
               S.getResponseHeaders(LiftRules.defaultHeaders((xml, request))),
@@ -1044,7 +1121,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
   private[http] def processRequest(request: Req,
                                    continuation: Box[() => Nothing]): Box[LiftResponse] = {
     legacyIeCompatibilityMode.is // make sure this is primed
-    S.oldNotices(notices)
+    S.oldNotices(pendingNotices)
     LiftSession.onBeginServicing.foreach(f => tryo(f(this, request)))
     val ret = try {
       // run the continuation in the new session
@@ -1069,7 +1146,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
               case _ => LiftRules.notFoundOrIgnore(request, Full(this))
             }
           } finally {
-            notices = S.getAllNotices
+            S.harvestNotices(this)
           }
 
         case _ =>
@@ -1142,7 +1219,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
   }
 
   private[http] def handleRedirect(re: ResponseShortcutException, request: Req): LiftResponse = {
-    if (re.doNotices) notices = S.getAllNotices
+    if (re.doNotices) S.harvestNotices(this)
 
     re.response
   }
@@ -1196,7 +1273,7 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
   private[http] def checkRedirect(resp: LiftResponse): LiftResponse = resp match {
     case RedirectWithState(uri, state, cookies) =>
       state.msgs.foreach(m => S.message(m._1, m._2))
-      notices = S.getAllNotices
+      S.harvestNotices(this)
       RedirectResponse(attachRedirectFunc(uri, state.func), cookies: _*)
     case _ => resp
   }

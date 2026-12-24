@@ -1436,6 +1436,21 @@ trait S extends HasParams with Loggable with UserAgentCalculator {
   TransientRequestVar[Seq[(NoticeType.Value, NodeSeq, Box[String])]](Nil)
 
   /**
+   * Request-scoped set of notice instances this request already harvested, matched by
+   * reference identity. A redirect shortcut harvests in `handleRedirect`/`checkRedirect`
+   * and again in the servlet dispatch `finally`; if a concurrent page request seeds and
+   * consumes the notice between those two harvests, the notice is no longer pending, so a
+   * pending-only check would re-add it and a later page would display it again. Remembering
+   * what this request already harvested makes the second harvest a no-op.
+   */
+  private[http] object harvestedNotices extends
+  TransientRequestVar[java.util.Set[(NoticeType.Value, NodeSeq, Box[String])]](
+    java.util.Collections.newSetFromMap(
+      new java.util.IdentityHashMap[(NoticeType.Value, NodeSeq, Box[String]), java.lang.Boolean]()
+    )
+  )
+
+  /**
    * Initialize the current request session. Generally this is handled by Lift during request
    * processing, but this method is available in case you want to use S outside the scope
    * of a request (standard HTTP or Comet).
@@ -3061,6 +3076,20 @@ trait S extends HasParams with Loggable with UserAgentCalculator {
    * Returns the current notices
    */
   def getNotices: List[(NoticeType.Value, NodeSeq, Box[String])] = p_notice.toList
+
+  /**
+   * Harvests this request's notices into the session's pending notices, skipping any
+   * notice instance this request has already harvested (tracked by reference identity in
+   * [[harvestedNotices]]). Safe to call more than once per request: notices created after
+   * an earlier harvest are still picked up, while an instance already harvested is not
+   * re-added even if a concurrent render consumed it from the pending list in between.
+   */
+  private[http] def harvestNotices(session: LiftSession): Unit = {
+    val harvested = harvestedNotices.is
+    val fresh = getNotices.filterNot(a => harvested.contains(a))
+    fresh.foreach { a => harvested.add(a); () }
+    session.noticesPending(fresh)
+  }
 
   /**
    * Returns the current and "old" notices
