@@ -42,6 +42,35 @@ class VarsJBridge {
 }
 
 /**
+ * Internal escape hatch for Lift's own variable plumbing.
+ *
+ * While `suppressed_?` is true, out-of-scope `SessionVar` / `RequestVar` /
+ * `TransientRequestVar` access behaves as it does with
+ * `LiftRules.throwOnOutOfScopeVarAccess` disabled: the variable returns its default
+ * instead of throwing. Only Lift's own machinery runs under `suppressing`, and only
+ * around a lookup that legitimately may find nothing — currently
+ * `FactoryMaker.scopedOverride`, which probes a factory's request- and session-scoped
+ * overrides even when that factory is vended before any request scope exists:
+ *
+ *  - `new LiftSession(...)` reads `LiftRules.sessionInactivityTimeout` in its
+ *    constructor (`inactivityLength`), i.e. at every session creation;
+ *  - `LiftRules.statelessSession` is vended by `S.statelessInit` (before `_init`),
+ *    `SessionMaster.getSession`, `LiftSession.apply(req)` and `LiftRules._getLiftSession`;
+ *  - `LiftRules.getLiftSession`, which `LiftServlet` calls before `S.init`, vends
+ *    `maxConcurrentRequests`.
+ *
+ * Application code never runs under this flag: the default vendor of a `FactoryMaker`
+ * is evaluated outside `suppressing`, and direct variable access is unaffected.
+ */
+private[http] object OutOfScopeVarAccess {
+  private val suppressed = new ThreadGlobal[Boolean]
+
+  def suppressed_? : Boolean = suppressed.box openOr false
+
+  def suppressing[T](f: => T): T = suppressed.doWith(true)(f)
+}
+
+/**
  * A typesafe container for data with a lifetime nominally equivalent to the
  * lifetime of HttpSession attributes.
  *
@@ -69,7 +98,7 @@ abstract class SessionVar[T](dflt: => T) extends AnyVar[T, SessionVar[T]](dflt) 
   override protected def findFunc(name: String): Box[T] = S.session match {
     case Full(s) => s.get(name)
     case _ =>
-      if (LiftRules.throwOnOutOfScopeVarAccess) {
+      if (LiftRules.throwOnOutOfScopeVarAccess && !OutOfScopeVarAccess.suppressed_?) {
         throw new IllegalAccessException("Access to SessionVar outside a request or comet actor scope")
       }
 
@@ -95,7 +124,7 @@ abstract class SessionVar[T](dflt: => T) extends AnyVar[T, SessionVar[T]](dflt) 
 
     case Full(s) => s.set(name, value)
     case _ =>
-      if (LiftRules.throwOnOutOfScopeVarAccess) {
+      if (LiftRules.throwOnOutOfScopeVarAccess && !OutOfScopeVarAccess.suppressed_?) {
         throw new IllegalAccessException("Access to SessionVar outside a request or comet actor scope")
       }
 
@@ -558,7 +587,7 @@ private[http] trait CoreRequestVarHandler {
   protected def backingStore: Box[ConcurrentHashMap[String, (MyType, Any, Boolean)]] =
     vals.value match {
       case null =>
-        if (LiftRules.throwOnOutOfScopeVarAccess) {
+        if (LiftRules.throwOnOutOfScopeVarAccess && !OutOfScopeVarAccess.suppressed_?) {
           throw new IllegalAccessException("Access to Var outside a request or comet actor scope")
         }
         None

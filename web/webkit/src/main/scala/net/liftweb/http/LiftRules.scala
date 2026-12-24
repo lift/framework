@@ -1385,8 +1385,14 @@ class LiftRules() extends Factory with FormVendor with LazyLoggable {
   @volatile private var _context: HTTPContext = _
 
   /**
-   * Should an exception be thrown on out of scope Session and RequestVar
-   * access.  By default, no.
+   * Should an exception be thrown on out of scope SessionVar, RequestVar and
+   * TransientRequestVar access. By default, no.
+   *
+   * `FactoryMaker` vending is exempt: it may be vended before a request scope exists, so
+   * its request/session override lookup falls back to the default vendor instead of
+   * throwing (see `OutOfScopeVarAccess`). Direct variable access outside a request or
+   * comet actor scope, and a default vendor that touches variables out of scope, still
+   * throw `IllegalAccessException`.
    */
   @volatile var throwOnOutOfScopeVarAccess: Boolean = false
 
