@@ -137,17 +137,19 @@ class HTTPRequestServlet(@transient val req: HttpServletRequest, @transient val 
     * one is a file (via LiftRules.handleMimeFile, with the part's headers
     * made available through LiftRules.withMimeHeaders).
     *
-    * Lift's own upload limits are enforced here: a file part larger than
-    * `LiftRules.maxMimeFileSize`, or a request whose parts total more than
-    * `LiftRules.maxMimeSize`, fails the request (the framework error page)
-    * instead of being ingested. A request that declares a `Content-Length`
-    * larger than `LiftRules.maxMimeSize` is rejected before `getParts` is
-    * called, so the container never parses or stores that body. Requests
-    * without a `Content-Length` (chunked uploads) are only bounded before
+    * Lift's own upload limits are enforced here. `LiftRules.maxMimeSize`
+    * bounds the complete multipart POST: a request that declares a
+    * `Content-Length` larger than the limit is rejected before `getParts` is
+    * called, so the container never parses or stores that body. A request
+    * without a `Content-Length` (chunked upload) is only bounded before
     * parsing by the container's multipart configuration (`max-file-size` /
-    * `max-request-size`), which the migration guide requires; the
-    * `LiftRules.maxMimeSize` check after parsing is the second line for
-    * LiftRules-configured limits.
+    * `max-request-size`), which the migration guide requires; for it the sum
+    * of the part sizes (part contents, not boundaries or part headers) is
+    * checked after parsing — the closest whole-body measure available from
+    * the `Part` API. `LiftRules.maxMimeFileSize` bounds a single file part;
+    * it is checked after parsing, since the container exposes part sizes
+    * only once it has parsed the body. Either limit fails the request (the
+    * framework error page) instead of being ingested.
     */
   def extractFiles: List[ParamHolder] = {
     import scala.collection.JavaConverters._
@@ -162,7 +164,9 @@ class HTTPRequestServlet(@transient val req: HttpServletRequest, @transient val 
     var runningTotal = 0L
     req.getParts.asScala.toList.map { part =>
       runningTotal += part.getSize
-      if (runningTotal > LiftRules.maxMimeSize) {
+      // With a declared Content-Length the whole body is already known to fit
+      // (checked above); this fallback bounds chunked uploads by part content.
+      if (declaredLength < 0 && runningTotal > LiftRules.maxMimeSize) {
         throw new jakarta.servlet.ServletException(
           "Upload of " + runningTotal + " bytes exceeds LiftRules.maxMimeSize (" +
           LiftRules.maxMimeSize + " bytes)")

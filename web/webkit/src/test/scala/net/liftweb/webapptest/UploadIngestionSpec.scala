@@ -143,10 +143,36 @@ object UploadIngestionSpec extends Specification with ScalaCheck with XmlMatcher
       val previous = LiftRules.maxMimeSize
       try {
         LiftRules.maxMimeSize = 2000L
-        val content = Array.fill(2048 - 60)(7.toByte) // body fits the budget
-        val (body, contentType) = multipartBody("upfile", "fit.bin", content)
+        // Build the body so the complete multipart POST — head, file content and
+        // closing boundary — is exactly the limit.
+        val (emptyBody, contentType) = multipartBody("upfile", "fit.bin", Array.empty[Byte])
+        val framing = emptyBody.length
+        val content = Array.fill(2000 - framing)(7.toByte)
+        val (body, _) = multipartBody("upfile", "fit.bin", content)
+        body.length must_== 2000
+
         val xml = postUpload(body, contentType)
         (xml \\ "sha256").text must_== sha256Hex(content)
+      } finally {
+        LiftRules.maxMimeSize = previous
+      }
+    }
+
+    "reject an upload whose complete body exceeds LiftRules.maxMimeSize even though its parts fit" in {
+      val previous = LiftRules.maxMimeSize
+      try {
+        LiftRules.maxMimeSize = 2000L
+        val (emptyBody, contentType) = multipartBody("upfile", "over.bin", Array.empty[Byte])
+        val framing = emptyBody.length
+        // One byte over the limit once the multipart framing is counted; the file
+        // content alone is well under it.
+        val content = Array.fill(2000 - framing + 1)(7.toByte)
+        val (body, _) = multipartBody("upfile", "over.bin", content)
+        body.length must_== 2001
+        (content.length < 2000) must beTrue
+
+        val resp = post("/lp/upload", body, contentType)
+        resp.map(_.code) must_== Full(500)
       } finally {
         LiftRules.maxMimeSize = previous
       }

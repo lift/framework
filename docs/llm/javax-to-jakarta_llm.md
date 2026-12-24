@@ -24,8 +24,10 @@ LLM-oriented parallel of `docs/migration/javax-to-jakarta.adoc`.
   `<multipart-config/>` or `new MultipartConfigElement("")` (both `-1`,
   unbounded) removes the early size protection. Lift's own limits are
   enforced in the ingestion path too — a declared `Content-Length` above
-  `LiftRules.maxMimeSize` is rejected before `getParts()`, and after parsing
-  an upload beyond the limits fails with the framework error
+  `LiftRules.maxMimeSize` is rejected before `getParts()` (whole multipart
+  POST), while a chunked upload is checked after parsing against the sum of
+  part contents — and an upload beyond the limits fails with the framework
+  error
   (`UploadIngestionSpec."reject an upload beyond LiftRules.maxMimeSize"`).
   Upload byte-identity is pinned by
   `UploadIngestionSpec."ingest file content byte-identically with correct

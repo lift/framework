@@ -76,3 +76,9 @@ behavior statement, then the named specs2 example (cited as
     (unknown length) whose parts total more than maxMimeSize"`,
     `UploadLimitSpec."reject a file part larger than maxMimeFileSize"`, and
     `UploadIngestionSpec."reject an upload beyond LiftRules.maxMimeSize"`.
+17. An upload whose complete multipart body exceeds `LiftRules.maxMimeSize`
+    is rejected even when its part contents fit, and an upload at exactly the
+    limit (framing included) is ingested —
+    `UploadIngestionSpec."reject an upload whose complete body exceeds
+    LiftRules.maxMimeSize even though its parts fit"` and
+    `UploadIngestionSpec."ingest an upload at exactly LiftRules.maxMimeSize"`.
