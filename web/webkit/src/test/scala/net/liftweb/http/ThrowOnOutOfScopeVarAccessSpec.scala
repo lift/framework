@@ -17,6 +17,7 @@
 package net.liftweb.http
 
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import org.specs2.mutable.Specification
 
@@ -120,12 +121,18 @@ class ThrowOnOutOfScopeVarAccessSpec extends Specification {
           OutOfScopeSpecFactory.probe.vend must throwA[RuntimeException]
         }
 
-        // Same thread after the failed probe: out-of-scope access is rejected again.
+        // After the failed probe, out-of-scope access is rejected again.
         OutOfScopeSpecSessionVar.is must throwA[IllegalAccessException]
+      }
+    }
 
-        // A different thread is unaffected by the probe on this thread.
+    "keep the suppression thread-local while it is active" in {
+      withFlagOn {
+        val probeEntered = new CountDownLatch(1)
+        val otherThreadChecked = new CountDownLatch(1)
         val otherThreadResult = new AtomicReference[String]("unset")
-        val thread = new Thread(() => {
+        val otherThread = new Thread(() => {
+          probeEntered.await(5, TimeUnit.SECONDS)
           val result =
             try {
               OutOfScopeSpecSessionVar.is
@@ -134,10 +141,35 @@ class ThrowOnOutOfScopeVarAccessSpec extends Specification {
               case _: IllegalAccessException => "threw"
             }
           otherThreadResult.set(result)
+          otherThreadChecked.countDown()
         })
-        thread.start()
-        thread.join(5000L)
+        otherThread.start()
+
+        val thisThreadResult =
+          OutOfScopeVarAccess.suppressing {
+            // This thread has the suppression; another thread must not.
+            probeEntered.countDown()
+            val suppressedRead = OutOfScopeSpecSessionVar.is
+            otherThreadChecked.await(5, TimeUnit.SECONDS) must beTrue
+            suppressedRead
+          }
+        otherThread.join(5000L)
+
+        thisThreadResult === "session-default"
         otherThreadResult.get === "threw"
+        // And the suppression ended with the block.
+        OutOfScopeSpecSessionVar.is must throwA[IllegalAccessException]
+      }
+    }
+
+    "run an override maker outside the suppression" in {
+      withFlagOn {
+        // A RequestVar frame without a session: a saved request-scoped override is
+        // visible, but a SessionVar read inside the override maker must still throw.
+        RequestVarHandler(Empty, {
+          OutOfScopeSpecFactory.probe.request(Maker(() => OutOfScopeSpecSessionVar.is))
+          OutOfScopeSpecFactory.probe.vend must throwA[IllegalAccessException]
+        })
       }
     }
 
