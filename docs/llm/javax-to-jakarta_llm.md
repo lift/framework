@@ -32,6 +32,10 @@ LLM-oriented parallel of `docs/migration/javax-to-jakarta.adoc`.
   Upload byte-identity is pinned by
   `UploadIngestionSpec."ingest file content byte-identically with correct
   metadata"` (plus empty-file and non-ASCII-filename examples).
+- Upload progress listeners (`LiftRules.progressListener`,
+  `LiftSession.progressListener`) are deprecated as of 3.6.0 and no longer
+  called: the container's `getParts()` exposes no progress callback or
+  streaming view of the body. They remain only for source compatibility.
 - The async provider list registers the standard Servlet 3.0 provider only
   (`AsyncProviderSelectionSpec."register only the standard servlet 3.0
   provider"`).

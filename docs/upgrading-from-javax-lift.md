@@ -34,6 +34,16 @@ The container parses and stores the body before Lift sees a part, so a bare
 unbounded — removes the early size protection that commons-fileupload
 provided while streaming.
 
+## Symptom: upload progress callbacks stopped firing
+
+commons-fileupload reported upload progress while it streamed the body;
+multipart uploads now go through the container's `getParts()`, which has no
+progress callback. `LiftRules.progressListener` and
+`LiftSession.progressListener` are deprecated as of 3.6.0 and are never
+called. Remove them from your application and, if you need upload progress,
+report it from the client (for example an XHR upload-progress handler) or from
+a request wrapper around the container's own upload API.
+
 ## Symptom: `web.xml` parse errors after the upgrade
 
 The deployment descriptor must declare the Jakarta EE namespace and version

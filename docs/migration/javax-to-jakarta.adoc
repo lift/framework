@@ -96,6 +96,17 @@ ingested uploads is pinned by
 `UploadIngestionSpec."ingest file content byte-identically with correct
 metadata"` (empty-file and non-ASCII-filename boundaries included).
 
+== Upload progress listeners are no longer called
+
+commons-fileupload reported upload progress while the body streamed through
+it; the container's `getParts()` API has no progress callback, so
+`LiftRules.progressListener` and `LiftSession.progressListener` are deprecated
+as of 3.6.0 and are no longer invoked. Both settings remain in place so
+existing code compiles, but nothing calls them. Remove them from your
+application and, if you need upload progress, report it from the client (for
+example an XHR upload-progress handler) or from a request wrapper around the
+container's own upload API.
+
 == Asynchronous providers
 
 The provider list registers the standard Servlet 3.0 async provider only; the

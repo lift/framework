@@ -17,6 +17,10 @@ troubleshooting recipe for the javax-to-jakarta upgrade.
   `<multipart-config/>` (`-1`, unbounded) loses the early size protection
   commons-fileupload provided. Lift still rejects a declared `Content-Length`
   above `LiftRules.maxMimeSize` before `getParts()`.
+- Upload progress listeners no longer fire: `LiftRules.progressListener` and
+  `LiftSession.progressListener` are deprecated as of 3.6.0 — the container's
+  `getParts()` has no progress callback. Report progress from the client or a
+  request wrapper instead.
 - `web.xml` parse errors: the descriptor must use the Jakarta EE namespace
   and version 5.0 schema.
 - Detecting a jar's line: its pom carries `javax.servlet:javax.servlet-api`
