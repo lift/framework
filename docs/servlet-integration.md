@@ -71,12 +71,13 @@ Two mechanisms deliver the same contract, chosen per container by
 `LiftRules.asyncProviderMeta` and `LiftRules.theServletAsyncProvider`:
 
 * **Servlet 3.0 async** — `Servlet30AsyncProvider` calls `startAsync` on the
-  request, sets the container timeout to zero (the container's default
-  timeout applies), and on resume writes the response through
-  `LiftServlet.sendResponse` and completes the async context. When the
-  container dispatches the completed request again, `LiftServlet.service`
-  recognizes the resumed request via `resumeInfo` and sends the stored
-  response.
+  request, sets the container timeout to zero, and on resume writes the
+  response through
+  `LiftServlet.sendResponse` and completes the async context directly
+  (`AsyncContext.complete`). There is no second dispatch: the completed
+  request does not return to `LiftServlet.service`. `resumeInfo` returns
+  `None` in this provider; the trait keeps it for providers that do
+  re-dispatch a resumed request.
 * **Fallback** — on containers without asynchronous support, the answer is
   computed on a scheduler thread and the request thread waits on a future for
   up to `LiftRules.cometRequestTimeout` seconds.

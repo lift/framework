@@ -66,8 +66,9 @@ The standard provider is `Servlet30AsyncProvider`
 (`net.liftweb.http.provider.servlet.containers.Servlet30AsyncProvider`): it
 uses the Servlet 3.0 `AsyncContext` — `startAsync`, `setTimeout(0)` (the container async timeout is set to zero on suspend) — and on
 resume writes the response through `LiftServlet.sendResponse` and completes
-the context. The re-dispatched request is recognized by `resumeInfo` in
-`LiftServlet.service`.
+the context (`AsyncContext.complete`). It does not rely on a re-dispatch and
+its `resumeInfo` always returns `None`; `LiftServlet.service` consults
+`resumeInfo` only for providers that re-dispatch a resumed request.
 
 `LiftServlet.handleGenericContinuation` is the framework's async entry: it
 schedules the reply body on a separate thread and either suspends the request

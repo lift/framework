@@ -23,8 +23,8 @@ models.
      `HTTPRequestServlet.suspend(cometTimeout)` which delegates to the
      `ServletAsyncProvider` selected by `LiftRules.theServletAsyncProvider`
      (`Servlet30AsyncProvider`: `startAsync`, `setTimeout(0)`, on `resume`
-     writes via `LiftServlet.sendResponse` then `AsyncContext.complete`; the
-     re-dispatched request is recognized by `resumeInfo`).
+     writes via `LiftServlet.sendResponse` then `AsyncContext.complete`
+     directly — no re-dispatch, `resumeInfo` returns `None`).
    - fallback path: an `LAFuture` satisfied by the scheduled work, waited on
      for `cometTimeout` (`LiftRules.cometRequestTimeout` seconds, default 120).
    Both paths schedule `f` on a separate thread (5 ms delay) with the request

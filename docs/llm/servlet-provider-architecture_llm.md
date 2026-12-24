@@ -30,8 +30,9 @@ LLM-oriented parallel of `docs/architecture/servlet-provider-architecture.md`.
    `asyncProviderMeta` = first `AsyncProviderMeta` in the list with
    class-level support; `theServletAsyncProvider` vends a provider per
    request. Standard implementation: `Servlet30AsyncProvider` (`startAsync`,
-   `setTimeout(0)`, resume → `LiftServlet.sendResponse` + `complete`;
-   re-dispatch recognized via `resumeInfo` in `LiftServlet.service`).
+   `setTimeout(0)`, resume → `LiftServlet.sendResponse` + `complete`; no
+   re-dispatch, `resumeInfo` returns `None` — `LiftServlet.service` consults
+   `resumeInfo` only for providers that re-dispatch).
 3b. Selection list: `LiftRules.asyncProviderMetaList` (read-only accessor)
    holds `Servlet30AsyncProvider` only; extended by `addSyncProvider` before
    boot. Per-request support: `HTTPRequestServlet.suspendResumeSupport_?`
@@ -43,8 +44,8 @@ LLM-oriented parallel of `docs/architecture/servlet-provider-architecture.md`.
    (`LiftRules.cometRequestTimeout`, default 120 s, multiplied by 1000 → ms).
    Reply body runs detached from request state; response rendering is wrapped
    in `wrapState(req, session)`.
-5. Test harness: `net.liftweb.webapptest.JettyTestServer` (embedded Jetty 9,
-   Jetty 12 ee9, jakarta) deploys `src/test/webapp` (`web.xml` declares `LiftFilter`); boot in
+5. Test harness: `net.liftweb.webapptest.JettyTestServer` (embedded Jetty 12,
+   ee9 / jakarta) deploys `src/test/webapp` (`web.xml` declares `LiftFilter`); boot in
    `bootstrap.liftweb.Boot` registers `ContainerVarTests`, `LongPollingTests`
    (`/lp/echo`, `/lp/delay`, `/lp/state` — RestContinuation-based, records
    request/reply thread names), `UploadEchoTests` (`/lp/upload` — echoes
