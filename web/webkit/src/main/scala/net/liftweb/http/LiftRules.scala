@@ -1950,11 +1950,17 @@ class LiftRules() extends Factory with FormVendor with LazyLoggable {
   @volatile var explicitlyParsedSuffixes: Set[String] = knownSuffixes
 
   /**
-   * The global multipart progress listener:
+   * Deprecated and no longer called: multipart uploads are parsed by the servlet
+   * container (`HttpServletRequest.getParts`), which exposes neither a progress
+   * callback nor a streaming view of the request body to Lift. Kept for source
+   * compatibility; it will be removed in a future release.
+   *
+   * The global multipart progress listener used to be called with:
    *    pBytesRead - The total number of bytes, which have been read so far.
    *    pContentLength - The total number of bytes, which are being read. May be -1, if this number is unknown.
    *    pItems - The number of the field, which is currently being read. (0 = no item so far, 1 = first item is being read, ...)
    */
+  @deprecated("Multipart uploads are parsed by the servlet container; this listener is no longer called. It will be removed in a future release.", "3.6.0")
   @volatile var progressListener: (Long, Long, Int) => Unit = (_, _, _) => ()
 
   /**
@@ -2037,11 +2043,18 @@ class LiftRules() extends Factory with FormVendor with LazyLoggable {
     asyncProviderMeta.flatMap(_.providerFunction)
 
   private var asyncMetaList: List[AsyncProviderMeta] =
-    List(Servlet30AsyncProvider, Jetty6AsyncProvider, Jetty7AsyncProvider)
+    List(Servlet30AsyncProvider)
+
+  /**
+   * The registered asynchronous providers, first to be considered first.
+   * A read-only view: registration goes through `addSyncProvider` /
+   * `updateAsyncMetaList` before boot.
+   */
+  def asyncProviderMetaList: List[AsyncProviderMeta] = asyncMetaList
 
   /**
    * Register an AsyncMeta provider in addition to the default
-   * Jetty6, Jetty7, and Servlet 3.0 providers
+   * Servlet 3.0 provider
    */
   def addSyncProvider(asyncMeta: AsyncProviderMeta) {
     if (doneBoot) throw new IllegalStateException("Cannot modify after boot.")

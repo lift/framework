@@ -663,11 +663,18 @@ class LiftSession(private[http] val _contextPath: String, val underlyingId: Stri
   }
 
   /**
-   * Set your session-specific progress listener for mime uploads
+   * Deprecated and no longer called: multipart uploads are parsed by the servlet
+   * container (`HttpServletRequest.getParts`), which exposes neither a progress
+   * callback nor a streaming view of the request body to Lift. Kept for source
+   * compatibility; it will be removed in a future release. See
+   * `LiftRules.progressListener` for the global setting.
+   *
+   * The session-specific progress listener for mime uploads used to be called with:
    *     pBytesRead - The total number of bytes, which have been read so far.
    *    pContentLength - The total number of bytes, which are being read. May be -1, if this number is unknown.
    *    pItems - The number of the field, which is currently being read. (0 = no item so far, 1 = first item is being read, ...)
    */
+  @deprecated("Multipart uploads are parsed by the servlet container; this listener is no longer called. It will be removed in a future release.", "3.6.0")
   var progressListener: Box[(Long, Long, Int) => Unit] = Empty
 
   /**
