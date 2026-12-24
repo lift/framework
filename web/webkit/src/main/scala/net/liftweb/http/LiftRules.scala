@@ -603,6 +603,11 @@ class LiftRules() extends Factory with FormVendor with LazyLoggable {
    * would prefer not to adjust them to work with a restrictive content
    * security policy, you can allow inline scripts and set
    * `extractEventAttributes` to false to disable event extraction.
+   *
+   * Note that on stateless renders that do not include `lift.js`,
+   * `LiftMerge` leaves event attributes inline instead of extracting them,
+   * because the extracted handlers call `lift.onEvent` and `window.lift` is
+   * not available there.
    */
   @volatile var extractInlineJavaScript: Boolean = false
 

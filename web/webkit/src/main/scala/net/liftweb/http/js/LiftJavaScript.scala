@@ -74,6 +74,15 @@ object LiftJavaScript {
     )
   }
 
+  /**
+   * Create a javascript command that will initialize lift.js using LiftRules.
+   *
+   * This command requires `lift.js` (and therefore `window.lift`) to already
+   * be present on the page. It is deliberately not runtime-guarded on
+   * `window.lift`; `LiftMerge.assemblePageSpecificJavaScript` decides at
+   * assembly time whether the init command belongs in the page JS (stateful
+   * rendering, or stateless rendering that emitted the `lift.js` tag).
+   */
   def initCmd(settings: JsObj): JsCmd = {
     val extendJsHelpersCmd = LiftRules.jsArtifacts match {
       case JQueryArtifacts => Call("window.lift.extend", JsVar("lift_settings"), JsVar("window", "liftJQuery"))

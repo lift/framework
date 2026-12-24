@@ -687,14 +687,44 @@ object JsCmds {
   implicit def seqJsToJs(in: Seq[JsCmd]): JsCmd = in.foldLeft[JsCmd](Noop)(_ & _)
 
   object Script {
+    /**
+     * Wrap a JsCmd in an inline `<script>` element with a CDATA block.
+     *
+     * Because the command is inlined into HTML (e.g. on stateless pages, or
+     * before this node is serialized elsewhere), any browser-recognized
+     * script end tag in the generated JavaScript must be neutralized:
+     * HTML treats `</script` (case-insensitive, followed by whitespace, `/`,
+     * `>` or end of input) as closing the element even inside a JavaScript
+     * string, which would let a value like `</ScRiPt>` escape the script.
+     * `fixEndScriptTag` inserts a backslash between the `<` and `/` of every
+     * such sequence (`</script` becomes `<\/script`), which is still a valid
+     * JavaScript escape inside a string but can no longer close the HTML
+     * element.
+     */
     def apply(script: JsCmd): Node = <script type="text/javascript">{Unparsed("""
 // <![CDATA[
 """ + fixEndScriptTag(script.toJsCmd) + """
 // ]]>
 """)}</script>
 
-    private def fixEndScriptTag(in: String): String =
-    """\<\/script\>""".r.replaceAllIn(in, """<\\/script>""")
+    private val endScriptTagPattern =
+      java.util.regex.Pattern.compile("""(?i)</script(?=[\s/>]|\z)""")
+
+    private def fixEndScriptTag(in: String): String = {
+      val matcher = endScriptTagPattern.matcher(in)
+      val out = new StringBuffer
+      while (matcher.find()) {
+        // Insert a backslash between the opening "<" and "/", preserving
+        // the original casing of the rest of the sequence.
+        val replacement = """<\/""" + matcher.group().substring(2)
+        matcher.appendReplacement(
+          out,
+          java.util.regex.Matcher.quoteReplacement(replacement)
+        )
+      }
+      matcher.appendTail(out)
+      out.toString
+    }
   }
 
   def JsHideId(what: String): JsCmd = LiftRules.jsArtifacts.hide(what).cmd
