@@ -95,10 +95,13 @@ object CometLongPollingSpec extends Specification with RequestKit with XmlMatche
       // CHARACTERIZATION NOTE: the async provider suspends with the
       // container timeout set to zero (Servlet30AsyncProvider.suspend), so
       // the framework delivers a late answer whenever it arrives; the
-      // answer here is scheduled 200 ms after the request thread released.
+      // harness schedules the answer 200 ms out via /lp/delay?ms=200.
+      val started = System.nanoTime
       val xml = get("/lp/delay?ms=200").flatMap(_.xml)
         .openOrThrowException("the delayed reply should be XML")
+      val elapsedMs = (System.nanoTime - started) / 1000000L
       xml must ==/(<answer>done</answer>).when(jetty.running)
+      (elapsedMs >= 150L) must beTrue.when(jetty.running)
     }
   }
 

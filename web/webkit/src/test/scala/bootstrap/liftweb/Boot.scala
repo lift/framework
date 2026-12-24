@@ -98,16 +98,20 @@ object LongPollingTests {
   }
 
   /**
-    * Respond after `delay` milliseconds with `<answer>done</answer>`.
-    * Used to exercise the time budget: the client waits while the answer is
-    * computed later, within or beyond the configured comet timeout budget.
+    * Respond after the request's `ms` query parameter milliseconds with
+    * `<answer>done</answer>`. Used to exercise the time budget: the client waits
+    * while the answer is computed later, within or beyond the configured comet
+    * timeout budget. Without a valid `ms` the `delayMs` fallback applies — the
+    * dispatch table registers `delayed(0)`, so a bare `/lp/delay` answers
+    * immediately.
     */
   def delayed(delayMs: Int): LiftRules.DispatchPF = {
-    case Req("lp" :: "delay" :: Nil, _, GetRequest) =>
+    case req @ Req("lp" :: "delay" :: Nil, _, GetRequest) =>
+      val delay = req.param("ms").headOption.flatMap(ms => tryo(ms.toInt).toOption).getOrElse(delayMs)
       () => {
         requestThread.set(Thread.currentThread().getName)
         RestContinuation.async { reply =>
-          net.liftweb.util.Schedule.schedule(() => reply(XmlResponse(<answer>done</answer>)), TimeSpan(delayMs))
+          net.liftweb.util.Schedule.schedule(() => reply(XmlResponse(<answer>done</answer>)), TimeSpan(delay))
         }
       }
   }

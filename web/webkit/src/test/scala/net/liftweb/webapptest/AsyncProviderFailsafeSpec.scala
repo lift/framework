@@ -76,18 +76,25 @@ object AsyncProviderFailsafeSpec extends Specification with RequestKit with XmlM
     }
 
     // CHARACTERIZATION FINDING: a budget-exceeded answer is still delivered
-    // on an async-capable container and the client waits for it (verified in
-    // the mutation checks: honoring the container timeout changes nothing —
-    // the timeout dispatch re-suspends until the answer arrives).
-    // Pinned here with a 1 s budget and a 10 s answer.
+    // on an async-capable container and the client waits for it (the container
+    // timeout is set to zero on suspend and the timeout dispatch re-suspends
+    // until the answer arrives). Pinned here with a 1 s budget and a 3 s
+    // answer scheduled by /lp/delay?ms=3000 — the elapsed margin (1.5 s) is
+    // well past the budget, so the example also fails if the answer is capped
+    // at the budget or arrives immediately.
     "deliver a budget-exceeded answer on an async-capable container" in {
       val previous = LiftRules.cometRequestTimeout
       try {
         LiftRules.cometRequestTimeout = Full(1) // 1 second budget
-        // the answer is scheduled 10 s out, far beyond the budget
-        val xml = get("/lp/delay?ms=10000").flatMap(_.xml)
+        // the answer is scheduled 3 s out, well beyond the budget
+        val started = System.nanoTime
+        val xml = get("/lp/delay?ms=3000").flatMap(_.xml)
           .openOrThrowException("the delayed reply should be XML")
+        val elapsedMs = (System.nanoTime - started) / 1000000L
         xml must ==/(<answer>done</answer>).when(jetty.running)
+        // The client really waited past the budget rather than getting an
+        // immediate (or budget-capped) answer.
+        (elapsedMs >= 1500L) must beTrue.when(jetty.running)
       } finally {
         LiftRules.cometRequestTimeout = previous
       }
