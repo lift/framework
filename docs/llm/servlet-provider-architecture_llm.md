@@ -16,7 +16,8 @@ LLM-oriented parallel of `docs/architecture/servlet-provider-architecture.md`.
      loan wrappers and calls `service`.
    - `HTTPRequestServlet` — wraps `HttpServletRequest`; lazy cookies (touches
      session first to capture the session cookie), headers, params,
-     `multipartContent_?` (commons-fileupload `ServletFileUpload`), and the
+     `multipartContent_?` (multipart body ingestion through the container's
+     `getParts()`), and the
      suspend/resume delegation.
    - `HTTPResponseServlet` — status recorded locally (`getStatus`), headers
      with set-vs-add semantics from `LiftRules.overwrittenReponseHeaders`,

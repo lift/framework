@@ -67,3 +67,12 @@ behavior statement, then the named specs2 example (cited as
     `UploadIngestionSpec."reject an upload beyond LiftRules.maxMimeSize"`
     and `UploadIngestionSpec."ingest an upload at exactly
     LiftRules.maxMimeSize"`.
+16. A multipart upload whose declared `Content-Length` exceeds
+    `LiftRules.maxMimeSize` is rejected before the container parses the
+    request; a chunked upload (no declared length) is bounded by the sum of
+    its parts; a file part above `LiftRules.maxMimeFileSize` is rejected —
+    `UploadLimitSpec."reject a declared Content-Length above maxMimeSize
+    before getParts is called"`, `UploadLimitSpec."reject a chunked request
+    (unknown length) whose parts total more than maxMimeSize"`,
+    `UploadLimitSpec."reject a file part larger than maxMimeFileSize"`, and
+    `UploadIngestionSpec."reject an upload beyond LiftRules.maxMimeSize"`.

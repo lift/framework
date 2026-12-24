@@ -22,10 +22,17 @@ environment for Servlet 5.0), Tomcat 10.0+.
 
 Lift ingests uploads through the container's `getParts()`, which the
 container serves only when the request's servlet carries multipart
-configuration. Add `<multipart-config/>` to your `<servlet>` in `web.xml`
+configuration. Add `<multipart-config>` to your `<servlet>` in `web.xml`
 (or `registration.setMultipartConfig(...)` for programmatic registration).
 This is new: commons-fileupload (used before the migration) bypassed the
 container and needed none.
+
+Set the multipart limits at or below `LiftRules.maxMimeFileSize` and
+`LiftRules.maxMimeSize` (`<max-file-size>` / `<max-request-size>`).
+The container parses and stores the body before Lift sees a part, so a bare
+`<multipart-config/>` or `new MultipartConfigElement("")` — which mean `-1`,
+unbounded — removes the early size protection that commons-fileupload
+provided while streaming.
 
 ## Symptom: `web.xml` parse errors after the upgrade
 

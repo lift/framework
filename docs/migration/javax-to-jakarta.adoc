@@ -58,20 +58,39 @@ is no longer used. The container requires multipart configuration on the
 servlet that owns the request — a filter carries none. If your application
 declares a servlet, configure it:
 
-* in `web.xml`, add `<multipart-config/>` inside the `<servlet>` element; or
-* programmatically: `registration.setMultipartConfig(new MultipartConfigElement(""))`.
+* in `web.xml`, add `<multipart-config>` inside the `<servlet>` element with
+  size limits at or below Lift's defaults:
++
+[source,xml]
+----
+<multipart-config>
+  <max-file-size>7340032</max-file-size>       <!-- LiftRules.maxMimeFileSize: 7 MiB -->
+  <max-request-size>8388608</max-request-size> <!-- LiftRules.maxMimeSize: 8 MiB -->
+</multipart-config>
+----
+* programmatically: `registration.setMultipartConfig(new MultipartConfigElement("", 7 * 1024 * 1024, 8 * 1024 * 1024, 0))`.
 
-Without it, the container rejects part parsing
+Without a multipart configuration the container rejects part parsing
 (`IllegalStateException: No multipart config for servlet`).
 
-Lift's own limits are enforced in the ingestion path: a file part larger
-than `LiftRules.maxMimeFileSize` or a request whose parts total more than
-`LiftRules.maxMimeSize` fails the request with the framework error, as
-before the migration (pinned by
-`UploadIngestionSpec."reject an upload beyond LiftRules.maxMimeSize"`).
-The container's multipart configuration, when declared, is the first line
-of defense at parse time; the LiftRules limits hold for applications that
-set them and for containers with unbounded configuration. Byte-identity of
+A bare `<multipart-config/>` and `new MultipartConfigElement("")` set both
+limits to `-1` (unbounded). The container parses and stores the complete
+request body in memory or temporary files before Lift sees a single part, so
+an unbounded configuration lets a client fill that storage with an upload
+Lift rejects only afterwards. Set explicit limits at or below
+`LiftRules.maxMimeFileSize` and `LiftRules.maxMimeSize`, as in the example
+above.
+
+Lift's own limits are enforced in the ingestion path as well: a request that
+declares a `Content-Length` larger than `LiftRules.maxMimeSize` is rejected
+before `getParts()` runs (the container never parses that body), and after
+parsing a request whose parts total more than `LiftRules.maxMimeSize`, or a
+file part larger than `LiftRules.maxMimeFileSize`, fails the request with the
+framework error, as before the migration (pinned by
+`UploadIngestionSpec."reject an upload beyond LiftRules.maxMimeSize"`). A
+chunked upload (no `Content-Length`) can only be bounded before parsing by
+the container's `max-request-size`; the `LiftRules.maxMimeSize` check after
+parsing is the second line. Byte-identity of
 ingested uploads is pinned by
 `UploadIngestionSpec."ingest file content byte-identically with correct
 metadata"` (empty-file and non-ASCII-filename boundaries included).

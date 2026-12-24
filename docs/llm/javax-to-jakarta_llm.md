@@ -14,12 +14,18 @@ LLM-oriented parallel of `docs/migration/javax-to-jakarta.adoc`.
   with `async-supported` true (full example in the human page).
 - Uploads go through the container's `getParts()`; commons-fileupload is
   removed. Applications must declare multipart configuration on the servlet
-  owning the request (`<multipart-config/>` or
+  owning the request (`<multipart-config>` or
   `registration.setMultipartConfig(...)`); a filter carries none, and
   without configuration the container rejects part parsing
-  (`IllegalStateException: No multipart config for servlet`). Lift's own
-  limits (`LiftRules.maxMimeSize`, `maxMimeFileSize`) are enforced in the
-  ingestion path — an upload beyond them fails with the framework error
+  (`IllegalStateException: No multipart config for servlet`). Set the
+  multipart limits (`<max-file-size>` / `<max-request-size>`) at or below
+  `LiftRules.maxMimeFileSize` / `LiftRules.maxMimeSize`: the container parses
+  and stores the complete body before Lift sees a part, so a bare
+  `<multipart-config/>` or `new MultipartConfigElement("")` (both `-1`,
+  unbounded) removes the early size protection. Lift's own limits are
+  enforced in the ingestion path too — a declared `Content-Length` above
+  `LiftRules.maxMimeSize` is rejected before `getParts()`, and after parsing
+  an upload beyond the limits fails with the framework error
   (`UploadIngestionSpec."reject an upload beyond LiftRules.maxMimeSize"`).
   Upload byte-identity is pinned by
   `UploadIngestionSpec."ingest file content byte-identically with correct

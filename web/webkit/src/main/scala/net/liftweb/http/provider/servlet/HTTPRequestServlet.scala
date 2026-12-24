@@ -140,21 +140,32 @@ class HTTPRequestServlet(@transient val req: HttpServletRequest, @transient val 
     * Lift's own upload limits are enforced here: a file part larger than
     * `LiftRules.maxMimeFileSize`, or a request whose parts total more than
     * `LiftRules.maxMimeSize`, fails the request (the framework error page)
-    * instead of being ingested. The container's multipart configuration, if
-    * the application declared one, is a first line of defense at parse
-    * time; these checks keep Lift's limits in force for applications that
-    * set them through LiftRules and for containers with unbounded
-    * configuration.
+    * instead of being ingested. A request that declares a `Content-Length`
+    * larger than `LiftRules.maxMimeSize` is rejected before `getParts` is
+    * called, so the container never parses or stores that body. Requests
+    * without a `Content-Length` (chunked uploads) are only bounded before
+    * parsing by the container's multipart configuration (`max-file-size` /
+    * `max-request-size`), which the migration guide requires; the
+    * `LiftRules.maxMimeSize` check after parsing is the second line for
+    * LiftRules-configured limits.
     */
   def extractFiles: List[ParamHolder] = {
     import scala.collection.JavaConverters._
+
+    val declaredLength = req.getContentLengthLong
+    if (declaredLength > LiftRules.maxMimeSize) {
+      throw new jakarta.servlet.ServletException(
+        "Upload of " + declaredLength + " bytes exceeds LiftRules.maxMimeSize (" +
+        LiftRules.maxMimeSize + " bytes)")
+    }
 
     var runningTotal = 0L
     req.getParts.asScala.toList.map { part =>
       runningTotal += part.getSize
       if (runningTotal > LiftRules.maxMimeSize) {
         throw new jakarta.servlet.ServletException(
-          "Upload exceeds LiftRules.maxMimeSize (" + LiftRules.maxMimeSize + " bytes)")
+          "Upload of " + runningTotal + " bytes exceeds LiftRules.maxMimeSize (" +
+          LiftRules.maxMimeSize + " bytes)")
       }
       if ((part.getSubmittedFileName ne null) && part.getSize > LiftRules.maxMimeFileSize) {
         throw new jakarta.servlet.ServletException(

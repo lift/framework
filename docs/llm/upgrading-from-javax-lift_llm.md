@@ -10,9 +10,13 @@ troubleshooting recipe for the javax-to-jakarta upgrade.
   a javax container. Move to Jetty 12 (ee9 environment for Servlet 5.0),
   Tomcat 10.0+.
 - `IllegalStateException: No multipart config for servlet` on upload: add
-  `<multipart-config/>` to the `<servlet>` (or
-  `registration.setMultipartConfig(...)`); `getParts()` requires it,
-  commons-fileupload did not.
+  `<multipart-config>` to the `<servlet>` (or
+  `registration.setMultipartConfig(...)`) with limits at or below
+  `LiftRules.maxMimeFileSize` / `LiftRules.maxMimeSize`; `getParts()`
+  requires it and parses the whole body before Lift sees it, so a bare
+  `<multipart-config/>` (`-1`, unbounded) loses the early size protection
+  commons-fileupload provided. Lift still rejects a declared `Content-Length`
+  above `LiftRules.maxMimeSize` before `getParts()`.
 - `web.xml` parse errors: the descriptor must use the Jakarta EE namespace
   and version 5.0 schema.
 - Detecting a jar's line: its pom carries `javax.servlet:javax.servlet-api`
