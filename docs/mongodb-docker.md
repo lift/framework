@@ -98,10 +98,11 @@ Claims on this page and the check that covers each:
 | The published port accepts a TCP connection | selftest check 7 |
 | `stop` exits 0 | selftest check 8 |
 | `status` exits non-zero after `stop` | selftest check 9 |
+| `run` stops the container when sbt fails and returns sbt's exit status | selftest check 10 |
 | The Mongo test modules pass against this container | `scripts/mongodb-docker.sh run lift-mongodb/test lift-mongodb-record/test` — see below |
 | `MongoRecordAsyncSpec` no longer depends on a one-second await budget | isolated `lift-mongodb-record/testOnly net.liftweb.mongodb.record.MongoRecordAsyncSpec` with the container up: 3 examples, 0 failure, 0 error, where the same isolated run failed 3/3 before the change |
 
-Run on 2026-10-17: `9 checks, 0 failed`.
+Run on 2026-12-24: `10 checks, 0 failed`.
 
 ## Known result at the time of writing
 

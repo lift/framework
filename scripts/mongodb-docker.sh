@@ -170,6 +170,18 @@ cmd_stop() {
   fi
 }
 
+# EXIT-trap cleanup for `run`: stop the container unless MONGO_KEEP=1 asked for
+# it to stay up. Top level (not nested in cmd_run) because it runs after
+# cmd_run has returned; the subshell around cmd_stop and the `|| true` keep a
+# failure (or a `die` when docker is gone) from clobbering the run's exit status.
+cmd_run_cleanup() {
+  if [ "${MONGO_KEEP:-0}" = "1" ]; then
+    info "MONGO_KEEP=1; not stopping container $CONTAINER"
+  else
+    ( cmd_stop ) || true
+  fi
+}
+
 cmd_status() {
   require_docker
   if ! container_exists; then
@@ -198,17 +210,19 @@ cmd_run() {
   [ "$#" -gt 0 ] || die "usage: mongodb-docker.sh run <sbt args...>"
   require_docker
 
+  local status=0
+
+  # Stop the container on every exit path — readiness failure after the container
+  # started, sbt failure, Ctrl-C/TERM — while keeping an explicit MONGO_KEEP=1
+  # opt-out and the exit status of the run.
+  trap cmd_run_cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
   cmd_start
 
-  local status=0
   info "sbt -batch $*"
   sbt -batch "$@" || status=$?
-
-  if [ "${MONGO_KEEP:-0}" = "1" ]; then
-    info "leaving container $CONTAINER running (MONGO_KEEP=1)"
-  else
-    cmd_stop || true
-  fi
 
   return "$status"
 }

@@ -20,6 +20,8 @@
 #      second container.
 #   6. The published port accepts a TCP connection on 127.0.0.1.
 #   7. `stop` exits 0 and `status` then exits non-zero.
+#   8. `run` stops the container when sbt fails (driven with a fake sbt on
+#      PATH) and returns sbt's exit status.
 #
 # Usage: scripts/mongodb-docker-selftest.sh
 #
@@ -112,6 +114,20 @@ if "$SCRIPT" status >/dev/null 2>&1; then
   fail "status exits non-zero after stop"
 else
   pass "status exits non-zero after stop"
+fi
+
+# 8 - `run` stops the container when sbt fails and returns sbt's exit status.
+# A fake sbt on PATH supplies the failure without running a real build.
+fakebin="$(mktemp -d)"
+trap 'rm -rf "$fakebin"; cleanup' EXIT
+printf '#!/usr/bin/env bash\nexit 7\n' > "$fakebin/sbt"
+chmod +x "$fakebin/sbt"
+run_status=0
+PATH="$fakebin:$PATH" "$SCRIPT" run failing-task >/dev/null 2>&1 || run_status=$?
+if [ "$run_status" -eq 7 ] && ! "$SCRIPT" status >/dev/null 2>&1; then
+  pass "run stops the container when sbt fails and returns sbt's exit status"
+else
+  fail "run stops the container when sbt fails (exit=$run_status, container still up?)"
 fi
 
 printf '\n%d checks, %d failed\n' "$checks" "$failures"
